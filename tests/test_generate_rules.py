@@ -4,6 +4,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+
+from scripts.generate_rules import generate
 
 
 GENERATOR = Path(__file__).resolve().parents[1] / "scripts" / "generate_rules.py"
@@ -122,6 +125,18 @@ class GenerateRulesTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.output / "edgio.txt").exists())
         self.assertFalse((self.output / "edgio.yaml").exists())
+
+    def test_converter_that_returns_without_output_aborts_generation(self):
+        with patch("scripts.generate_rules.subprocess.run") as convert:
+            with self.assertRaisesRegex(ValueError, "ir: missing or empty MRS output"):
+                generate(
+                    self.root / "source", self.root / "apps.txt", self.root / "irasn.txt",
+                    self.output, Path("mihomo"),
+                )
+        convert.assert_called_once()
+        command = convert.call_args.args[0]
+        self.assertEqual(command[1:4], ["convert-ruleset", "domain", "text"])
+        self.assertFalse(self.output.exists())
 
 
 if __name__ == "__main__":

@@ -11,30 +11,40 @@ on:
   schedule:
     - cron: "50 5 * * *"
 
+concurrency:
+  group: clash-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Iran-clash-rules repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Checkout the FDeghy Iran-v2ray-rules release
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: FDeghy/Iran-v2ray-rules
           ref: release
           path: source
-
-      - name: Set ENV variables
-        run: |
-          echo "RELEASE_NAME=$(date +%Y%m%d%H%M)" >> $GITHUB_ENV
-          echo "TAG_NAME=$(date +%Y%m%d%H%M)" >> $GITHUB_ENV
-          echo "RELEASE_DATE=$(date +'%A %F %T %Z')" >> $GITHUB_ENV
+          persist-credentials: false
 
       - name: Fetch Android Packages lists
         run: |
-          curl -sSL https://raw.githubusercontent.com/Chocolate4U/Iran-Android-Packages/main/packages.md | sed -e 's/\*\*Package name\:\*\*//g' -e '/#/d' -e '/^\s*$/d' | awk '{$1=$1};1' | sort -u > apps.txt
+          curl --fail --silent --show-error --location --retry 3 \
+            https://raw.githubusercontent.com/Chocolate4U/Iran-Android-Packages/main/packages.md \
+            | sed -n 's/^\*\*Package name:\*\*[[:space:]]*//p' | LC_ALL=C sort -u > apps.txt
 
       - name: Create release directory
         run: mkdir release
@@ -47,9 +57,11 @@ jobs:
 
       - name: Generate Meta-geoip
         run: |
-          gh release download -p "geo-linux-amd64" --repo metacubex/geo --output geo
+          gh release download v1.1 --repo MetaCubeX/geo --pattern geo-linux-amd64 --output geo
+          echo 'e350af51ac4c9a117f6ab08168f057bb3f7da088ca983b921ec088a498de4e47  geo' | sha256sum --check
           chmod +x ./geo
           for name in geoip geoip-lite security-ip geoip-services cdn-ip; do
+            (cd source && sha256sum --strict --check "$name.dat.sha256sum")
             test -s "source/$name.dat"
             ./geo convert ip -i v2ray -o meta -f "$name.metadb" "source/$name.dat"
             test -s "$name.metadb"
@@ -60,9 +72,15 @@ jobs:
 
       - name: Get IR ASN numbers from RIPE
         run: |
-          curl -sSLO ftp://ftp.ripe.net/ripe/stats/delegated-ripencc-latest
-          awk -F\| '{if ($2 == "IR" && $3 == "asn" ) print $4}' < delegated-ripencc-latest > irasn.txt
-
+          curl --fail --silent --show-error --location --retry 3 \
+            https://ftp.ripe.net/ripe/stats/delegated-ripencc-latest \
+            | awk -F '|' '$2 == "IR" && $3 == "asn" {
+                if ($4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || $4 < 1 || $5 < 1 || $4 + $5 - 1 > 4294967295) {
+                  print "Invalid RIPE ASN record: " $0 > "/dev/stderr"
+                  exit 1
+                }
+                for (offset = 0; offset < $5; offset++) printf "%.0f\n", $4 + offset
+              }' > irasn.txt
 
       - name: Generate Clash rule providers
         run: |
@@ -75,42 +93,57 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate Release Notes
+      - name: Verify release files and write checksums
+        working-directory: release
         run: |
-          echo "* Updated on ${{ env.RELEASE_DATE }}" > RELEASE_NOTES
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --strict --check SHA256SUMS
+
+      - name: Generate release metadata
+        run: |
+          now=$(date -u +%s)
+          echo "RELEASE_NAME=$(date -u -d "@$now" +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+          echo "* Updated on $(date -u -d "@$now" +'%A %F %T %Z')" > RELEASE_NOTES
+          echo "* V2Ray data snapshot: $(git -C source rev-parse HEAD)" >> RELEASE_NOTES
 
       - name: Push assets to release branch
         if: ${{ !inputs.PRE_RELEASE }}
+        working-directory: release
         run: |
-          cd release || exit 1
-          git init
+          git init -b release
           git config --local user.name "github-actions[bot]"
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b release
           git add .
-          git commit -m "${{ env.RELEASE_NAME }}"
-          git remote add origin "https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}"
-          git push -f origin release
-
-      - name: Purge jsDelivr CDN
-        if: ${{ !inputs.PRE_RELEASE }}
-        run: |
-          cd release || exit 1
-          for file in $(ls); do
-            curl -i "https://purge.jsdelivr.net/gh/${{ github.repository }}@release/${file}"
-          done
+          git commit -m "$RELEASE_NAME"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push --force "https://github.com/$GITHUB_REPOSITORY.git" release
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Release and upload assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: ${{ env.RELEASE_NAME }}
-          tag_name: ${{ env.TAG_NAME }}
+          tag_name: ${{ env.RELEASE_NAME }}
           body_path: RELEASE_NOTES
           draft: false
           prerelease: ${{ inputs.PRE_RELEASE }}
           files: ./release/*
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Purge jsDelivr CDN
+        if: ${{ !inputs.PRE_RELEASE }}
+        continue-on-error: true
+        run: |
+          failed=0
+          for file in release/*; do
+            curl --fail --silent --show-error --output /dev/null --max-time 10 \
+              "https://purge.jsdelivr.net/gh/$GITHUB_REPOSITORY@release/${file##*/}" || failed=1
+          done
+          exit "$failed"
 
       - name: Clean older releases
         if: ${{ !inputs.PRE_RELEASE }}

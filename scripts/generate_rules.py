@@ -104,8 +104,8 @@ def generate(source, apps, asns, output, mihomo):
             if mihomo and behavior != "classical":
                 mrs = staging / f"{name}.mrs"
                 subprocess.run([mihomo, "convert-ruleset", behavior, "text", text, mrs], check=True)
-                if mrs.stat().st_size == 0:
-                    raise ValueError(f"{name}: empty MRS output")
+                if not mrs.is_file() or mrs.stat().st_size == 0:
+                    raise ValueError(f"{name}: missing or empty MRS output")
 
         output.mkdir(exist_ok=True)
         for path in staging.iterdir():
