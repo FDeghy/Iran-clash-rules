@@ -15,7 +15,8 @@ IP_FILES = (
     "ir", "private", "arvancloud", "derakcloud", "iranserver", "parspack",
     "cloudflare", "google", "amazon", "microsoft", "bing", "github", "facebook",
     "twitter", "telegram", "oracle", "digitalocean", "linode", "openai",
-    "malware", "phishing",
+    "malware", "phishing", "akamai", "bunnycdn", "cdn", "cloudfront", "fastly",
+    "gcore", "netflix", "tor",
 )
 
 
@@ -95,6 +96,32 @@ class GenerateRulesTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("expected a full: domain rule", result.stderr)
         self.assert_rules("ir-domains", ["example.ir"])
+
+    def test_service_and_cdn_providers(self):
+        self.write("source/text/cdn.txt", "192.0.2.0/24\n2001:db8::/32\n")
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_rules("cdn", ["192.0.2.0/24", "2001:db8::/32"])
+        for name in ("akamai", "bunnycdn", "cloudfront", "fastly", "gcore", "netflix", "tor"):
+            self.assert_rules(name, ["192.0.2.0/24"])
+        self.assertFalse((self.output / "edgio.txt").exists())
+
+        self.write("source/text/edgio.txt", "2001:db8::/32\n")
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_rules("edgio", ["2001:db8::/32"])
+
+        self.write("source/text/edgio.txt", "invalid\n")
+        result = self.generate()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid IP address or CIDR", result.stderr)
+        self.assert_rules("edgio", ["2001:db8::/32"])
+
+        (self.root / "source/text/edgio.txt").unlink()
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.output / "edgio.txt").exists())
+        self.assertFalse((self.output / "edgio.yaml").exists())
 
 
 if __name__ == "__main__":

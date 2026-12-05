@@ -49,10 +49,12 @@ jobs:
         run: |
           gh release download -p "geo-linux-amd64" --repo metacubex/geo --output geo
           chmod +x ./geo
-          ./geo convert ip -i v2ray -o meta -f geoip.metadb ./source/geoip.dat
-          ./geo convert ip -i v2ray -o meta -f geoip-lite.metadb ./source/geoip-lite.dat
-          ./geo convert ip -i v2ray -o meta -f security-ip.metadb ./source/security-ip.dat
-          mv geoip.metadb geoip-lite.metadb security-ip.metadb release
+          for name in geoip geoip-lite security-ip geoip-services cdn-ip; do
+            test -s "source/$name.dat"
+            ./geo convert ip -i v2ray -o meta -f "$name.metadb" "source/$name.dat"
+            test -s "$name.metadb"
+            mv "$name.metadb" release/
+          done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

@@ -14,7 +14,8 @@ DOMAIN_FILES = (
 IP_FILES = (
     "private", "arvancloud", "derakcloud", "iranserver", "parspack", "cloudflare",
     "google", "amazon", "microsoft", "bing", "github", "facebook", "twitter",
-    "telegram", "oracle", "digitalocean", "linode", "openai",
+    "telegram", "oracle", "digitalocean", "linode", "openai", "akamai", "bunnycdn",
+    "cdn", "cloudfront", "fastly", "gcore", "netflix", "tor",
 )
 IP_ALIASES = {"ir": "ircidr", "malware": "malware-ip", "phishing": "phishing-ip"}
 TEXT_HEADER = "# Clash rule provider in text format"
@@ -77,11 +78,13 @@ def read_rules(path, parse):
 
 
 def generate(source, apps, asns, output, mihomo):
+    has_edgio = (source / "text" / "edgio.txt").exists()
+    ip_files = (*IP_FILES, *IP_ALIASES, "edgio") if has_edgio else (*IP_FILES, *IP_ALIASES)
     providers = [
         (name, "domain", source / f"{name}.txt", domain_rule) for name in DOMAIN_FILES
     ] + [
         (IP_ALIASES.get(name, name), "ipcidr", source / "text" / f"{name}.txt", ip_rule)
-        for name in (*IP_FILES, *IP_ALIASES)
+        for name in ip_files
     ] + [
         ("ir-domains", "domain", source / "ir-domains.txt", exact_domain_rule),
         ("apps", "classical", apps, app_rule),
@@ -107,6 +110,9 @@ def generate(source, apps, asns, output, mihomo):
         output.mkdir(exist_ok=True)
         for path in staging.iterdir():
             path.replace(output / path.name)
+        if not has_edgio:
+            for extension in ("txt", "yaml", "mrs"):
+                (output / f"edgio.{extension}").unlink(missing_ok=True)
 
 
 def main():
