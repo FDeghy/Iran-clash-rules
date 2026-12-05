@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 DOMAIN_FILES = (
     "ir", "ir-lite", "ads", "category-ads-all", "malware", "phishing",
-    "cryptominers", "social", "nsfw",
+    "cryptominers", "social", "nsfw", "sanctioned",
 )
 IP_FILES = (
     "private", "arvancloud", "derakcloud", "iranserver", "parspack", "cloudflare",
@@ -31,6 +31,12 @@ def domain_rule(value):
     if not DOMAIN.fullmatch(domain):
         raise ValueError(f"invalid domain {domain!r}")
     return domain if kind == "full" else f"+.{domain}"
+
+
+def exact_domain_rule(value):
+    if not value.lower().startswith("full:"):
+        raise ValueError(f"expected a full: domain rule, got {value!r}")
+    return domain_rule(value)
 
 
 def ip_rule(value):
@@ -77,6 +83,7 @@ def generate(source, apps, asns, output, mihomo):
         (IP_ALIASES.get(name, name), "ipcidr", source / "text" / f"{name}.txt", ip_rule)
         for name in (*IP_FILES, *IP_ALIASES)
     ] + [
+        ("ir-domains", "domain", source / "ir-domains.txt", exact_domain_rule),
         ("apps", "classical", apps, app_rule),
         ("irasn", "classical", asns, asn_rule),
     ]

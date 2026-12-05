@@ -19,10 +19,10 @@ jobs:
       - name: Checkout Iran-clash-rules repository
         uses: actions/checkout@v4
 
-      - name: Checkout release branch from Iran-v2ray-rules repository
+      - name: Checkout the FDeghy Iran-v2ray-rules release
         uses: actions/checkout@v4
         with:
-          repository: Chocolate4U/Iran-v2ray-rules
+          repository: FDeghy/Iran-v2ray-rules
           ref: release
           path: source
 
@@ -38,6 +38,12 @@ jobs:
 
       - name: Create release directory
         run: mkdir release
+
+      - name: Copy the Iran GeoSite bundle
+        run: |
+          (cd source && sha256sum --strict --check geosite-ir.dat.sha256sum)
+          test -s source/geosite-ir.dat
+          cp source/geosite-ir.dat release/
 
       - name: Generate Meta-geoip
         run: |

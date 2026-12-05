@@ -9,7 +9,7 @@ import unittest
 GENERATOR = Path(__file__).resolve().parents[1] / "scripts" / "generate_rules.py"
 DOMAIN_FILES = (
     "ir", "ir-lite", "ads", "category-ads-all", "malware", "phishing",
-    "cryptominers", "social", "nsfw",
+    "cryptominers", "social", "nsfw", "sanctioned",
 )
 IP_FILES = (
     "ir", "private", "arvancloud", "derakcloud", "iranserver", "parspack",
@@ -27,6 +27,7 @@ class GenerateRulesTests(unittest.TestCase):
         self.output = self.root / "release"
         for name in DOMAIN_FILES:
             self.write(f"source/{name}.txt", "domain:example.org\n")
+        self.write("source/ir-domains.txt", "full:example.ir\n")
         for name in IP_FILES:
             self.write(f"source/text/{name}.txt", "192.0.2.0/24\n")
         self.write("apps.txt", "ir.example.app\n")
@@ -82,6 +83,18 @@ class GenerateRulesTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
                 self.assertFalse(self.output.exists())
+
+    def test_exact_iran_and_sanctioned_providers(self):
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_rules("ir-domains", ["example.ir"])
+        self.assert_rules("sanctioned", ["+.example.org"])
+
+        self.write("source/ir-domains.txt", "domain:example.ir\n")
+        result = self.generate()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("expected a full: domain rule", result.stderr)
+        self.assert_rules("ir-domains", ["example.ir"])
 
 
 if __name__ == "__main__":
