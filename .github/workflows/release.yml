@@ -49,11 +49,10 @@ jobs:
       - name: Create release directory
         run: mkdir release
 
-      - name: Copy the Iran GeoSite bundle
+      - name: Build the Mihomo-compatible Iran GeoSite bundle
         run: |
-          (cd source && sha256sum --strict --check geosite-ir.dat.sha256sum)
-          test -s source/geosite-ir.dat
-          cp source/geosite-ir.dat release/
+          (cd source && sed 's/\r$//' geosite-ir.dat.sha256sum geosite.dat.sha256sum | sha256sum --strict --check)
+          python scripts/build_geosite.py source/geosite-ir.dat source/geosite.dat release/geosite-ir.dat
 
       - name: Generate Meta-geoip
         run: |
@@ -61,7 +60,7 @@ jobs:
           echo 'e350af51ac4c9a117f6ab08168f057bb3f7da088ca983b921ec088a498de4e47  geo' | sha256sum --check
           chmod +x ./geo
           for name in geoip geoip-lite security-ip geoip-services cdn-ip; do
-            (cd source && sha256sum --strict --check "$name.dat.sha256sum")
+            (cd source && sed 's/\r$//' "$name.dat.sha256sum" | sha256sum --strict --check)
             test -s "source/$name.dat"
             ./geo convert ip -i v2ray -o meta -f "$name.metadb" "source/$name.dat"
             test -s "$name.metadb"
@@ -92,6 +91,23 @@ jobs:
           python scripts/generate_rules.py --mihomo ./mihomo
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Test the Iran GeoSite bundle with Mihomo
+        run: |
+          mkdir geosite-test
+          cp release/geosite-ir.dat geosite-test/geosite.dat
+          cat > geosite-test/config.yaml <<'YAML'
+          geo-auto-update: false
+          geox-url:
+            geosite: http://127.0.0.1:1/geosite.dat
+          rules:
+            - GEOSITE,ir,DIRECT
+            - GEOSITE,category-ir,DIRECT
+            - GEOSITE,ir-domains,DIRECT
+            - GEOSITE,sanctioned,DIRECT
+            - MATCH,DIRECT
+          YAML
+          ./mihomo -t -d geosite-test -f geosite-test/config.yaml
 
       - name: Verify release files and write checksums
         working-directory: release
