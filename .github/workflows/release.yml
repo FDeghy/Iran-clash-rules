@@ -56,20 +56,14 @@ jobs:
           awk -F\| '{if ($2 == "IR" && $3 == "asn" ) print $4}' < delegated-ripencc-latest > irasn.txt
 
 
-      - name: Generate clash text rules
+      - name: Generate Clash rule providers
         run: |
-          chmod +x ./scripts/generate-clash-text-rules.sh
-          ./scripts/generate-clash-text-rules.sh
-
-      - name: Generate clash yaml rules
-        run: |
-          chmod +x ./scripts/generate-clash-yaml-rules.sh
-          ./scripts/generate-clash-yaml-rules.sh
-      
-      - name: Generate clash mrs rules
-        run: |
-          chmod +x ./scripts/generate-clash-mrs-rules.sh
-          ./scripts/generate-clash-mrs-rules.sh
+          gh release download v1.19.34 --repo MetaCubeX/mihomo \
+            --pattern mihomo-linux-amd64-compatible-v1.19.34.gz --output mihomo.gz
+          echo '2763f5b414527f7baf6dc57e3f82f3ab561eedf34bfd7c2f2cde1f7e592efe06  mihomo.gz' | sha256sum --check
+          gzip -d mihomo.gz
+          chmod +x mihomo
+          python scripts/generate_rules.py --mihomo ./mihomo
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
