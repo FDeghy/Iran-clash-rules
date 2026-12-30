@@ -50,6 +50,8 @@ An enhanced and All-in-One set of geo-location routing files optimized for Irani
 - `category-ads-all.txt`, `category-ads-all.yaml`  
   Combines Persian and international ad and tracking lists. The Clash providers preserve the source fork's exact matches and exclusions, including `adtng.com`.
 
+For a category with keyword rules, add its `-keywords.txt` or `-keywords.yaml` file as a second provider with `behavior: classical` and apply the same routing policy. For example, use `category-ads-all-keywords.yaml` alongside `category-ads-all.mrs` to match all three rule types. The regular TXT, YAML, and MRS domain providers support exact and suffix matches.
+
 - `malware.txt`, `malware.yaml`  
   Contains a list of active malware domains.
 

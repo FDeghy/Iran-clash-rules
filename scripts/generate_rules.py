@@ -19,7 +19,9 @@ IP_FILES = (
 )
 IP_ALIASES = {"ir": "ircidr", "malware": "malware-ip", "phishing": "phishing-ip"}
 TEXT_HEADER = "# Clash rule provider in text format"
+KEYWORD_PREFIX = "DOMAIN-KEYWORD,"
 DOMAIN = re.compile(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*", re.ASCII)
+KEYWORD = re.compile(r"[a-z0-9_.-]+", re.ASCII)
 PACKAGE = re.compile(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*", re.ASCII)
 
 
@@ -27,10 +29,13 @@ def domain_rule(value):
     kind, separator, domain = value.lower().partition(":")
     if not separator:
         kind, domain = "domain", kind
-    if kind not in {"domain", "full"}:
+    if kind not in {"domain", "full", "keyword"}:
         raise ValueError(f"unsupported domain rule {value!r}")
-    if not DOMAIN.fullmatch(domain):
+    pattern = KEYWORD if kind == "keyword" else DOMAIN
+    if not pattern.fullmatch(domain):
         raise ValueError(f"invalid domain {domain!r}")
+    if kind == "keyword":
+        return f"{KEYWORD_PREFIX}{domain}"
     return domain if kind == "full" else f"+.{domain}"
 
 
@@ -77,6 +82,20 @@ def read_rules(path, parse):
     return list(rules)
 
 
+def write_provider(staging, name, behavior, rules, mihomo):
+    text = staging / f"{name}.txt"
+    text.write_text("\n".join([TEXT_HEADER, *rules]) + "\n", encoding="utf-8", newline="\n")
+    yaml = staging / f"{name}.yaml"
+    payload = "".join(f"  - {json.dumps(rule)}\n" for rule in rules)
+    yaml.write_text("payload:\n" + payload, encoding="utf-8", newline="\n")
+
+    if mihomo and behavior != "classical":
+        mrs = staging / f"{name}.mrs"
+        subprocess.run([mihomo, "convert-ruleset", behavior, "text", text, mrs], check=True)
+        if not mrs.is_file() or mrs.stat().st_size == 0:
+            raise ValueError(f"{name}: missing or empty MRS output")
+
+
 def generate(source, apps, asns, output, mihomo):
     has_edgio = (source / "text" / "edgio.txt").exists()
     ip_files = (*IP_FILES, *IP_ALIASES, "edgio") if has_edgio else (*IP_FILES, *IP_ALIASES)
@@ -91,28 +110,28 @@ def generate(source, apps, asns, output, mihomo):
         ("irasn", "classical", asns, asn_rule),
     ]
 
+    stale = [] if has_edgio else ["edgio.txt", "edgio.yaml", "edgio.mrs"]
     with TemporaryDirectory(dir=output.parent) as temp:
         staging = Path(temp)
         for name, behavior, path, parse in providers:
             rules = read_rules(path, parse)
-            text = staging / f"{name}.txt"
-            text.write_text("\n".join([TEXT_HEADER, *rules]) + "\n", encoding="utf-8", newline="\n")
-            yaml = staging / f"{name}.yaml"
-            payload = "".join(f"  - {json.dumps(rule)}\n" for rule in rules)
-            yaml.write_text("payload:\n" + payload, encoding="utf-8", newline="\n")
-
-            if mihomo and behavior != "classical":
-                mrs = staging / f"{name}.mrs"
-                subprocess.run([mihomo, "convert-ruleset", behavior, "text", text, mrs], check=True)
-                if not mrs.is_file() or mrs.stat().st_size == 0:
-                    raise ValueError(f"{name}: missing or empty MRS output")
+            if behavior == "domain":
+                keywords = [rule for rule in rules if rule.startswith(KEYWORD_PREFIX)]
+                if keywords:
+                    write_provider(staging, f"{name}-keywords", "classical", keywords, mihomo)
+                    rules = [rule for rule in rules if not rule.startswith(KEYWORD_PREFIX)]
+                else:
+                    stale.extend((f"{name}-keywords.txt", f"{name}-keywords.yaml"))
+            if rules:
+                write_provider(staging, name, behavior, rules, mihomo)
+            else:
+                stale.extend(f"{name}.{extension}" for extension in ("txt", "yaml", "mrs"))
 
         output.mkdir(exist_ok=True)
         for path in staging.iterdir():
             path.replace(output / path.name)
-        if not has_edgio:
-            for extension in ("txt", "yaml", "mrs"):
-                (output / f"edgio.{extension}").unlink(missing_ok=True)
+        for filename in stale:
+            (output / filename).unlink(missing_ok=True)
 
 
 def main():

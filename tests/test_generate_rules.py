@@ -72,6 +72,7 @@ class GenerateRulesTests(unittest.TestCase):
             ("source/ads.txt", None, "ads.txt"),
             ("source/ads.txt", "# empty\n", "no rules"),
             ("source/ads.txt", "regexp:example.*\n", "unsupported domain rule"),
+            ("source/ads.txt", "keyword:ad,REJECT\n", "invalid domain"),
             ("source/text/phishing.txt", "192.0.2.0/24\n999.0.0.0/24\n", "invalid IP address or CIDR"),
             ("irasn.txt", "64500\n4294967296\n", "invalid ASN"),
         )
@@ -87,6 +88,37 @@ class GenerateRulesTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
                 self.assertFalse(self.output.exists())
+
+    def test_keywords_are_published_as_a_separate_classical_provider(self):
+        category = "category-ads-all"
+        self.write(f"source/{category}.txt", "domain:example.org\nfull:exact.test\nkeyword:-ad.sm.cn\n")
+        mrs_rules = {}
+
+        def convert(command, *, check):
+            _, _, behavior, _, source, target = command
+            mrs_rules[target.stem] = behavior, source.read_text(encoding="utf-8").splitlines()[1:]
+            target.write_bytes(b"mock MRS")
+
+        with patch("scripts.generate_rules.subprocess.run", side_effect=convert):
+            for content in (None, "keyword:-ad.sm.cn\n", "domain:example.org\n"):
+                if content is not None:
+                    self.write(f"source/{category}.txt", content)
+                generate(
+                    self.root / "source", self.root / "apps.txt", self.root / "irasn.txt",
+                    self.output, Path("mihomo"),
+                )
+                if content is None:
+                    self.assert_rules(category, ["+.example.org", "exact.test"])
+                    self.assertEqual(mrs_rules[category], ("domain", ["+.example.org", "exact.test"]))
+                if content == "keyword:-ad.sm.cn\n":
+                    for extension in ("txt", "yaml", "mrs"):
+                        self.assertFalse((self.output / f"{category}.{extension}").exists())
+                if content != "domain:example.org\n":
+                    self.assert_rules(f"{category}-keywords", ["DOMAIN-KEYWORD,-ad.sm.cn"])
+                else:
+                    self.assertFalse((self.output / f"{category}-keywords.txt").exists())
+                    self.assertFalse((self.output / f"{category}-keywords.yaml").exists())
+        self.assertNotIn(f"{category}-keywords", mrs_rules)
 
     def test_exact_iran_and_sanctioned_providers(self):
         result = self.generate()
